@@ -1,0 +1,29 @@
+{
+  "name": "dsh-framewake",
+  "version": "0.4.4",
+  "description": "DSH 启动设置：导入启动视频，设置播放时长、画面比例和 Windows 启动窗口大小。",
+  "icon": "./icon.svg",
+  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "startup-animation", "video", "splash", "framewake"],
+  "meta": { "title": "启动设置", "description": "设置 DSH 启动视频、播放时长和窗口大小。" },
+  "type": "module",
+  "license": "MIT",
+  "main": "./index.js",
+  "exports": { ".": "./index.js", "./client": "./client.js", "./icon": "./icon.svg", "./package.json": "./package.json" },
+  "files": ["index.js", "boot.js", "client.js", "window-size.js", "windows/WindowSize.cs", "windows/framewake-window.exe", "icon.svg", "cordis.patch.yml", "README.md", "README.en.md", "CHANGELOG.md", "LICENSE"],
+  "engines": { "node": ">=24" },
+  "dependencies": {},
+  "scripts": { "build": "node scripts/build.mjs", "build:window": "node scripts/build-window.mjs", "prepack": "node scripts/build-window.mjs && node scripts/build.mjs", "test": "node --test test/*.test.js" },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": { "platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-primitives"] }
+  },
+  "author": "qinvnb",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/qinvnb/dsh-framewake.git"
+  },
+  "homepage": "https://github.com/qinvnb/dsh-framewake#readme",
+  "bugs": {
+    "url": "https://github.com/qinvnb/dsh-framewake/issues"
+  }
+}
