@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.6
+
+- Remove native browser `<video controls>` (progress bar, play button, and initial seek buffering spinner) from library preview cards; cards now display clean chromeless covers with muted hover playback and click-to-preview.
+
 ## 0.4.5
 
 - Remove the bottom-right sound toggle and skip buttons from the startup/preview video overlay, keeping only the unobtrusive bottom-left `Esc 跳过` hint (which also skips on click).

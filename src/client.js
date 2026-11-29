@@ -6,7 +6,7 @@ window.__ModuleLoader__.load({
     const createPlayer = /*__FRAMEWAKE_PLAYER__*/;
     const h = React.createElement;
     const BASE = '/framewake';
-    const VERSION = '0.4.5';
+    const VERSION = '0.4.6';
     const LIMIT = 256 * 1024 * 1024;
     let launchClaimed = false;
     const css = `
@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
       .qs-options{margin-top:27px}.fw-section-title{font-size:12px;font-weight:650;margin:0;padding-bottom:10px;border-bottom:1px solid #8995a62b}.qs-row{display:flex;gap:20px;justify-content:space-between;align-items:center;padding:16px 2px;border-bottom:1px solid #8995a61f}
       .qs-row strong{font-size:14px;font-weight:550}.qs-row small{display:block;opacity:.55;font-size:12px;margin-top:2px}
       .fw-native-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:18px;min-width:130px;max-width:220px;padding:8px 11px;border:1px solid var(--dsw-alias-border-l4,#8995a640);border-radius:9px;background:var(--dsw-alias-bg-layer-1,transparent);color:inherit;font:inherit;cursor:pointer;text-align:left}.fw-native-trigger:disabled{opacity:.4;cursor:default}.fw-native-trigger:focus-visible{outline:2px solid #b7a7f0;outline-offset:3px}.fw-duration{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.fw-seconds{display:flex;align-items:center;gap:6px;font-size:12px;opacity:.8}.fw-seconds input{width:64px;padding:8px;border:1px solid var(--dsw-alias-border-l4,#8885);border-radius:8px;font:inherit;color:inherit;background:transparent}.fw-field-error{font-size:11px;color:#e67676;flex-basis:100%;text-align:right}
-      .fw-library{margin-top:24px}.fw-library-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.fw-library-head h3{font-size:13px;font-weight:650;margin:0}.fw-library-head span{font-size:11px;opacity:.5}.fw-clips{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.fw-clip{min-width:0;overflow:hidden;border:1px solid var(--dsw-alias-border-l4,#8884);border-radius:12px;background:var(--dsw-alias-bg-layer-1,transparent)}.fw-clip[data-selected=true]{border-color:#b6a5efaa;box-shadow:0 0 0 1px #b6a5ef33}.fw-clip-preview{aspect-ratio:16/9;background:#101118;overflow:hidden}.fw-clip-preview video{width:100%;height:100%;display:block;object-fit:contain}.fw-clip-unavailable{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#b9b4c5;font-size:12px}.fw-clip-details{padding:13px}.fw-clip-text{min-width:0}.fw-clip-text strong{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}.fw-clip-text small{display:block;font-size:11px;opacity:.6;margin-top:3px}.fw-clip-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:12px}.fw-clip-select{font-size:12px;white-space:nowrap;padding:7px 9px}.fw-remove{font:11px system-ui;background:none;border:0;color:inherit;opacity:.55;padding:7px;cursor:pointer;margin-left:auto}.fw-remove:disabled{cursor:default;opacity:.2}.fw-library-empty{font-size:12px;opacity:.5;margin:0;padding:22px;border:1px dashed #8884;border-radius:10px}
+      .fw-library{margin-top:24px}.fw-library-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.fw-library-head h3{font-size:13px;font-weight:650;margin:0}.fw-library-head span{font-size:11px;opacity:.5}.fw-clips{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.fw-clip{min-width:0;overflow:hidden;border:1px solid var(--dsw-alias-border-l4,#8884);border-radius:12px;background:var(--dsw-alias-bg-layer-1,transparent)}.fw-clip[data-selected=true]{border-color:#b6a5efaa;box-shadow:0 0 0 1px #b6a5ef33}.fw-clip-preview{aspect-ratio:16/9;background:#101118;overflow:hidden;cursor:pointer}.fw-clip-preview video{width:100%;height:100%;display:block;object-fit:cover;pointer-events:none;opacity:0;transition:opacity .22s ease,transform .35s ease}.fw-clip-preview[data-ready=true] video{opacity:1}.fw-clip-preview:hover video{transform:scale(1.02)}.fw-clip-unavailable{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#b9b4c5;font-size:12px;cursor:default}.fw-clip-details{padding:13px}.fw-clip-text{min-width:0}.fw-clip-text strong{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}.fw-clip-text small{display:block;font-size:11px;opacity:.6;margin-top:3px}.fw-clip-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:12px}.fw-clip-select{font-size:12px;white-space:nowrap;padding:7px 9px}.fw-remove{font:11px system-ui;background:none;border:0;color:inherit;opacity:.55;padding:7px;cursor:pointer;margin-left:auto}.fw-remove:disabled{cursor:default;opacity:.2}.fw-library-empty{font-size:12px;opacity:.5;margin:0;padding:22px;border:1px dashed #8884;border-radius:10px}
       .qs-row input[type=checkbox]{appearance:none;width:34px;height:20px;margin:0;border-radius:20px;background:#85839466;position:relative;flex:none;cursor:pointer;transition:background .15s}.qs-row input[type=checkbox]:after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;background:#fff;border-radius:50%;box-shadow:0 1px 3px #0003;transition:transform .15s}.qs-row input[type=checkbox]:checked{background:#a394d9}.qs-row input[type=checkbox]:checked:after{transform:translateX(14px)}.qs-row input[type=checkbox]:focus-visible{outline:2px solid #b7a7f0;outline-offset:3px}.qs-row input[type=checkbox]:disabled{opacity:.4;cursor:default}.qs-row select{font:inherit;color:inherit;background:var(--dsw-alias-bg-layer-1,#8881);border:1px solid #8995a63c;border-radius:8px;padding:7px 10px}
       .qs-message{font-size:13px;margin:14px 0 0;min-height:21px;overflow-wrap:anywhere}.qs-message[data-error=true]{color:#e67676}
       .qs-help{font-size:12px;opacity:.5;margin:14px 0 0}.fw-footer{display:flex;justify-content:space-between;gap:12px;font-size:11px;opacity:.38;margin-top:22px}.qs-player{position:fixed;inset:0;background:#080b10;z-index:2147483000;opacity:1;transition:opacity .4s ease}
@@ -189,14 +189,39 @@ window.__ModuleLoader__.load({
       }, []);
       return config ? h(Player, { config, onClose: close }) : null;
     }
-    function ClipPreview({ item }) {
+    function ClipPreview({ item, onPreview }) {
       const [failed, setFailed] = React.useState(false);
-      return h('div', { className: 'fw-clip-preview' }, item.available === false || failed
+      const [ready, setReady] = React.useState(false);
+      const videoRef = React.useRef(null);
+      const unavailable = item.available === false || failed;
+      return h('div', {
+        className: 'fw-clip-preview',
+        'data-ready': ready ? 'true' : undefined,
+        onMouseEnter: () => {
+          const video = videoRef.current;
+          if (!unavailable && video) Promise.resolve(video.play()).catch(() => {});
+        },
+        onMouseLeave: () => {
+          const video = videoRef.current;
+          if (video) video.pause();
+        },
+        onClick: () => {
+          if (!unavailable) onPreview?.();
+        },
+      }, unavailable
         ? h('div', { className: 'fw-clip-unavailable' }, h(FramewakeIcon, { size: 26 }), h('span', null, item.available === false ? '视频文件不存在' : '视频暂时无法预览'))
-        : h('video', { src: item.url, controls: true, playsInline: true, preload: 'metadata', muted: true, 'aria-label': `素材预览 ${item.name}`,
-          onLoadedMetadata: event => { const video = event.currentTarget; if (Number.isFinite(video.duration) && video.duration > 0) video.currentTime = Math.min(1, video.duration / 3); },
-          onPlay: event => { const playing = event.currentTarget; playing.closest?.('.fw-clips')?.querySelectorAll('video').forEach(video => { if (video !== playing) video.pause(); }); },
-          onError: () => setFailed(true) }));
+        : h('video', {
+          ref: videoRef,
+          src: item.url,
+          playsInline: true,
+          preload: 'auto',
+          muted: true,
+          loop: true,
+          disablePictureInPicture: true,
+          'aria-label': `素材预览 ${item.name}`,
+          onLoadedData: () => setReady(true),
+          onError: () => setFailed(true),
+        }));
     }
     function Settings() {
       const [config, setConfig] = React.useState(null);
@@ -266,7 +291,7 @@ window.__ModuleLoader__.load({
         config ? h('section', { className: 'fw-library', 'aria-label': '视频素材库' },
           h('div', { className: 'fw-library-head' }, h('h3', null, '视频素材库'), h('span', null, `${config.library?.length || 0} 个视频`)),
           config.library?.length ? h('ul', { className: 'fw-clips' }, config.library.map(item => h('li', { key: item.id, className: 'fw-clip', 'data-selected': config.selectedId === item.id },
-            h(ClipPreview, { item }),
+            h(ClipPreview, { item, onPreview: () => { if (!busy && item.available !== false) setPreview(item); } }),
             h('div', { className: 'fw-clip-details' },
             h('div', { className: 'fw-clip-text' }, h('strong', { title: item.name }, item.name), h('small', null, `${(item.bytes / 1048576).toFixed(1)} MB · ${item.available === false ? '文件不存在' : config.selectedId === item.id ? '当前启动片' : '已导入'}`)),
             h('div', { className: 'fw-clip-actions' },

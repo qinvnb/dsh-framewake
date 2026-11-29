@@ -1,6 +1,6 @@
 {
   "name": "dsh-framewake",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "DSH 启动设置：导入启动视频，设置播放时长、画面比例和 Windows 启动窗口大小。",
   "icon": "./icon.svg",
   "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "startup-animation", "video", "splash", "framewake"],

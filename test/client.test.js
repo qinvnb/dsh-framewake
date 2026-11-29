@@ -143,7 +143,7 @@ test('choosing a Chinese video opens the actual input, uploads the File and disp
   assert.equal(nodes(page.tree, n => n.props.className === 'qs-screen').length, 0);
   const clip = nodes(page.tree, n => typeof n.type === 'function' && n.props.item?.name === file.name)[0];
   const preview = f.mount(clip.type, clip.props);
-  assert.ok(nodes(preview.tree, n => n.type === 'video' && n.props.controls && n.props.src === f.stored().media.url).length);
+  assert.ok(nodes(preview.tree, n => n.type === 'video' && !n.props.controls && !n.props.onLoadedMetadata && n.props.muted && n.props.loop && n.props.src === f.stored().media.url).length);
 });
 test('multiple-file import and a partial failure preserve the existing selection', async () => {
   const f = harness(); const page = f.mount(f.components['settings.section']); page.flush(); await tick(); page.render();
