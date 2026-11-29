@@ -94,7 +94,11 @@ test('preview uses identical fitting, timing, sound and controls without consumi
   assert.equal(preview.context.__FRAMEWAKE_EARLY__, undefined);
   for (const key of ['muted', 'volume', 'loop', 'src']) assert.equal(preview.video()[key], boot.video()[key]);
   assert.equal(preview.video().style.cssText, boot.video().style.cssText);
-  assert.deepEqual(preview.all.filter(item => item.tag === 'button').map(item => item.textContent), boot.all.filter(item => item.tag === 'button').map(item => item.textContent));
+  assert.equal(boot.all.filter(item => item.tag === 'button').length, 0);
+  assert.equal(preview.all.filter(item => item.tag === 'button').length, 0);
+  const notes = preview.all.filter(item => item.tag === 'span' && item.dataset.framewakeAction === 'skip');
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].textContent, 'Esc 跳过');
   controller.dismiss(true); assert.equal(closed, 1);
   controller.dismiss(true); assert.equal(closed, 1);
   preview.run(); assert.equal(preview.context.__FRAMEWAKE_EARLY__.active, true);

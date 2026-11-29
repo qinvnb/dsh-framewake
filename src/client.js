@@ -6,7 +6,7 @@ window.__ModuleLoader__.load({
     const createPlayer = /*__FRAMEWAKE_PLAYER__*/;
     const h = React.createElement;
     const BASE = '/framewake';
-    const VERSION = '0.4.4';
+    const VERSION = '0.4.5';
     const LIMIT = 256 * 1024 * 1024;
     let launchClaimed = false;
     const css = `
@@ -276,7 +276,7 @@ window.__ModuleLoader__.load({
             : h('p', { className: 'fw-library-empty' }, '导入的视频会保存在这里。首次导入自动选用第一段，之后可以随时切换。')) : null,
         config ? h('div', { className: 'qs-options' }, h('h3', { className: 'fw-section-title' }, '播放偏好'),
           row('启动时播放', '每次打开 DSH 播放一次，随时可以跳过。', h('input', { type: 'checkbox', checked: config.enabled, disabled: busy, 'aria-label': '启动时播放', onChange: event => change({ enabled: event.target.checked }) })),
-          row('播放声音', '默认静音；系统不允许自动出声时，可以点画面上的声音按钮。', h('input', { type: 'checkbox', checked: !config.muted, disabled: busy, 'aria-label': '播放声音', onChange: event => change({ muted: !event.target.checked }) })),
+          row('播放声音', '默认静音；系统限制自动有声播放时会自动回退静音。', h('input', { type: 'checkbox', checked: !config.muted, disabled: busy, 'aria-label': '播放声音', onChange: event => change({ muted: !event.target.checked }) })),
           row('播放时长', '从视频开始播放计时，缓冲时暂停；短片循环至设定秒数。', h(DurationControl, { value: config.durationSeconds || 0, disabled: busy, onChange: value => change({ durationSeconds: value }) })),
           row('画面比例', '完整显示保留全画面；铺满窗口会裁掉部分边缘。', h(NativeDropdown, { label: '画面比例', value: config.fit, disabled: busy, items: [{ id: 'cover', label: '铺满窗口' }, { id: 'contain', label: '完整显示' }], onChange: value => change({ fit: value }) }))) : null,
         config ? h(WindowSizeControl, { value: config.windowSize, supported: config.windowSupported, result: config.windowResult, disabled: busy,

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.5
+
+- Remove the bottom-right sound toggle and skip buttons from the startup/preview video overlay, keeping only the unobtrusive bottom-left `Esc 跳过` hint (which also skips on click).
+
 ## 0.4.4
 
 - Remove the large preview at the top of settings and show playable video cards in the library instead.
