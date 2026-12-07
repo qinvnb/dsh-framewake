@@ -2,6 +2,8 @@
 
 <img src="icon.svg" alt="Startup Settings icon" width="80" />
 
+[中文](README.md) · [Download](https://github.com/qinvnb/dsh-framewake/releases/latest) · [Install and use](#install-and-use)
+
 Configure startup videos, playback duration and Windows window dimensions for DeepSeek Harness. Includes a dedicated settings page and a custom frame-and-play icon.
 
 
@@ -21,8 +23,11 @@ Configure startup videos, playback duration and Windows window dimensions for De
 
 ## Install and use
 
-Build a local tarball with `npm pack`, then add the `.tgz` through DSH's plugin manager and restart DSH.
-The package name is `dsh-framewake`; it has not been published to npm yet.
+1. Download `dsh-framewake-<version>.tgz` from **Assets** on the [latest GitHub release](https://github.com/qinvnb/dsh-framewake/releases/latest).
+2. In DSH, open **Plugins → Add plugin** and enter the absolute path to the downloaded file.
+3. Quit DSH completely, then reopen it.
+
+To install from source, run `npm pack` from the repository root and use the generated `.tgz` in step 2.
 
 Open **Settings → 启动设置**, import videos, select one from the library, set the duration, then preview it. Changes save automatically. Later imports preserve the current selection.
 Supports MP4 / WebM up to 256 MB and 5 minutes; H.264 MP4 is recommended.

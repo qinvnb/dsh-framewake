@@ -2,6 +2,8 @@
 
 <img src="icon.svg" alt="启动设置图标" width="80" />
 
+[English](README.en.md) · [下载安装包](https://github.com/qinvnb/dsh-framewake/releases/latest) · [使用步骤](#使用)
+
 **设置 DSH 启动视频、播放时长和窗口大小。**
 
 为 DeepSeek Harness 定制视频开场。直接选择或拖入本机视频，自动保存、即时预览，不需要搬文件或填写路径。
@@ -25,13 +27,11 @@
 
 ## 安装
 
-将本项目生成的 `.tgz` 文件通过 DSH **插件 → 添加插件** 安装，然后完整退出并重新打开 DSH。
+1. 在 [最新 GitHub Release](https://github.com/qinvnb/dsh-framewake/releases/latest) 的 **Assets** 中下载 `dsh-framewake-<version>.tgz`。
+2. 打开 DSH **插件 → 添加插件**，填写下载包的本机绝对路径并安装。
+3. 完整退出并重新打开 DSH，在 **设置 → 启动设置** 中导入视频。
 
-```sh
-npm pack
-```
-
-包名为 `dsh-framewake`。当前提供本地安装包，尚未发布到 npm；请勿使用未经核对的同名包。
+从源码安装时，在仓库根目录运行 `npm pack`，再用生成的 `.tgz` 执行第 2 步。
 
 ## 使用
 
