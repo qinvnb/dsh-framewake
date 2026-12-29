@@ -32,18 +32,21 @@ window.__ModuleLoader__.load({
   note.textContent = 'Esc 跳过';
   note.style.cssText = 'position:absolute;left:24px;bottom:32px;color:#ffffff99;font:12px system-ui;cursor:pointer';
   overlay.append(video, note);
-  let watchdog;
+  let phase = 'loading';
+  let deadline;
+  let phaseTimer;
   let hardLimit;
   let removal;
-  let durationTimer;
-  let playedMilliseconds = 0;
-  let startedAt = null;
+  let remaining = duration * 1000;
   let disposed = false;
   const now = () => globalThis.performance?.now?.() ?? Date.now();
-  function pauseClock() {
-    if (startedAt !== null) playedMilliseconds += Math.max(0, now() - startedAt);
-    startedAt = null;
-    clearTimeout(durationTimer);
+  // One timer for the current phase, plus the independent overall limit.
+  // A media event can run before an already-due timer on a busy renderer.
+  function enter(next, milliseconds, at = now()) {
+    clearTimeout(phaseTimer);
+    phase = next;
+    deadline = at + milliseconds;
+    phaseTimer = setTimeout(() => finish(), Math.ceil(milliseconds));
   }
   const previousFocus = document.activeElement;
   const events = [];
@@ -51,29 +54,45 @@ window.__ModuleLoader__.load({
     target.addEventListener(type, handler, capture);
     events.push(() => target.removeEventListener(type, handler, capture));
   }
+  function onPageHide() { finish(true); }
   function cleanup() {
     if (disposed) return;
     disposed = true;
-    clearTimeout(watchdog); clearTimeout(hardLimit); clearTimeout(removal); pauseClock();
-    for (const dispose of events.splice(0)) dispose();
-    video.pause();
-    overlay.remove(); style.remove(); root.removeAttribute('data-framewake-early');
-    state.active = false; state.done = true;
+    clearTimeout(removal);
+    window.removeEventListener('pagehide', onPageHide);
+    // Abort any pending range requests and release the decoder after the fade.
+    try {
+      video.removeAttribute('src');
+      video.load();
+    } catch { /* Cleanup must still release the overlay and input. */ }
+    overlay.remove(); style.remove();
+    // The global marker outlives the player. Don't retain its dismiss closure.
+    if (!preview && globalThis.__FRAMEWAKE_EARLY__ === state) {
+      globalThis.__FRAMEWAKE_EARLY__ = { active: false, done: true };
+    }
     if (previousFocus?.isConnected) previousFocus.focus();
     options.onClose?.();
   }
   function finish(immediate = false) {
-    if (!state.active) return;
+    if (!state.active) {
+      if (immediate) cleanup();
+      return;
+    }
     state.active = false; state.done = true;
-    clearTimeout(watchdog); clearTimeout(hardLimit); pauseClock();
+    clearTimeout(phaseTimer); clearTimeout(hardLimit);
     for (const dispose of events.splice(0)) dispose();
     root.removeAttribute('data-framewake-early');
     video.muted = true;
+    // Freeze the last frame while fading instead of decoding another 350 ms.
+    try { video.pause(); } catch { /* Still release the media source below. */ }
+    if (immediate || phase === 'loading' || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      cleanup();
+      return;
+    }
     overlay.style.opacity = '0'; overlay.style.pointerEvents = 'none';
-    if (immediate) cleanup();
-    else removal = setTimeout(cleanup, 350);
+    removal = setTimeout(cleanup, 350);
   }
-  state.dismiss = immediate => { if (immediate) cleanup(); else finish(); };
+  state.dismiss = finish;
   function play() {
     try {
       Promise.resolve(video.play()).catch(() => {
@@ -84,20 +103,33 @@ window.__ModuleLoader__.load({
     } catch { finish(); }
   }
   listen(video, 'playing', () => {
-    if (!state.active) return;
-    video.style.opacity = '1';
-    clearTimeout(watchdog);
-    if (duration > 0 && startedAt === null) {
-      startedAt = now();
-      durationTimer = setTimeout(() => finish(), Math.max(0, duration * 1000 - playedMilliseconds));
-    }
-    const seconds = duration > 0 ? Math.max(0, duration - playedMilliseconds / 1000)
-      : Number.isFinite(video.duration) ? Math.max(1, Math.min(300, video.duration - video.currentTime)) : 300;
-    watchdog = setTimeout(() => finish(), (seconds + 5) * 1000);
+    if (!state.active || phase === 'playing') return;
+    const at = now();
+    if (at >= deadline) return finish();
+    if (phase === 'loading') video.style.opacity = '1';
+    if (duration > 0) return enter('playing', remaining, at);
+    // Normal full playback ends on "ended". Allow five seconds of slack.
+    const seconds = Number.isFinite(video.duration) ? Math.max(1, Math.min(300, video.duration - video.currentTime)) : 300;
+    enter('playing', (seconds + 5) * 1000, at);
   });
-  listen(video, 'waiting', () => { pauseClock(); clearTimeout(watchdog); watchdog = setTimeout(() => finish(), 12000); });
-  listen(video, 'pause', pauseClock);
-  listen(video, 'ended', () => { if (duration > 0 && state.active) { video.currentTime = 0; play(); } else finish(); });
+  function suspendPlayback() {
+    // "waiting" also fires before the first frame and may repeat during a stall.
+    if (!state.active || phase !== 'playing') return;
+    const at = now();
+    if (at >= deadline) return finish();
+    if (duration > 0) remaining = Math.min(remaining, deadline - at);
+    enter('buffering', 12000, at);
+  }
+  listen(video, 'waiting', suspendPlayback);
+  listen(video, 'pause', suspendPlayback);
+  listen(video, 'ended', () => {
+    if (!duration) return finish();
+    // A fallback restart can arrive without an intervening pause event.
+    suspendPlayback();
+    if (!state.active) return;
+    video.currentTime = 0;
+    play();
+  });
   listen(video, 'error', () => finish());
   listen(window, 'pointerdown', event => event.stopPropagation(), true);
   listen(window, 'click', event => {
@@ -110,33 +142,34 @@ window.__ModuleLoader__.load({
       event.preventDefault(); event.stopPropagation(); finish();
     }
   }, true);
-  listen(window, 'pagehide', () => finish(true));
+  // Keep this listener during the fade, when the removal timer can be suspended.
+  window.addEventListener('pagehide', onPageHide);
   try {
     root.setAttribute('data-framewake-early', '');
     (document.head || root).append(style);
     root.append(overlay);
     overlay.focus();
-    watchdog = setTimeout(() => finish(), 10000);
+    enter('loading', 10000);
     hardLimit = setTimeout(() => finish(), duration > 0 ? (duration + 30) * 1000 : 310000);
     video.src = config.media.url;
     play();
-  } catch { cleanup(); }
+  } catch { finish(true); }
   return state;
 };
     const h = React.createElement;
     const BASE = '/framewake';
-    const VERSION = '0.4.6';
+    const VERSION = '0.4.7';
     const LIMIT = 256 * 1024 * 1024;
     let launchClaimed = false;
+    let launchRequest;
+    let settingsRequest;
     const css = `
       .qs-page{--fw-accent:#a394ed;max-width:760px;margin:0 auto;padding:12px 0 28px;color:var(--dsw-alias-label-primary,inherit);font:14px/1.6 system-ui,sans-serif}
       .qs-page *{box-sizing:border-box}.qs-page h2{font-size:23px;font-weight:650;margin:0 0 4px;letter-spacing:-.6px}
       .fw-heading{display:flex;align-items:center;gap:14px;margin-bottom:24px}.fw-brand{width:54px;height:54px;flex:none;border-radius:15px;background:linear-gradient(145deg,#393052,#1c1c30);box-shadow:inset 0 0 0 1px #c6b7fa22;display:grid;place-items:center;color:#ded4ff}
       .fw-eyebrow{font-size:10px;letter-spacing:2.4px;color:var(--fw-accent);font-weight:650;margin-bottom:1px}.fw-heading h2{margin:0}.fw-status{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11px;border:1px solid #9c97ac33;border-radius:20px;padding:5px 10px;white-space:nowrap;opacity:.75}.fw-dot{width:5px;height:5px;border-radius:50%;background:#8f8a9c}.fw-status[data-ready=true] .fw-dot{background:#83c9ad}
       .qs-sub{margin:6px 0 0;opacity:.58;font-size:12px}.qs-card{border:1px solid var(--dsw-alias-border-l4,#8884);border-radius:18px;overflow:hidden;background:var(--dsw-alias-bg-layer-1,transparent)}
-      .qs-screen{aspect-ratio:16/9;background:radial-gradient(ellipse at 50% 45%,#2a2340 0%,#171622 48%,#11121a 100%);display:flex;align-items:center;justify-content:center;position:relative}
-      .qs-screen video{width:100%;height:100%;object-fit:contain;display:block}.qs-empty{text-align:center;color:#acb6c5;padding:24px}
-      .qs-play-icon{color:#c4b4f2;margin:0 auto 16px;width:62px;height:62px;border:1px solid #d1c3ff24;border-radius:19px;display:grid;place-items:center;background:#c2aaff08}.qs-empty strong{display:block;font-size:16px;color:#e7edf7;margin-bottom:5px}
+
       .qs-drop{border:1.5px dashed #7d99bd65;margin:18px;border-radius:12px;padding:20px;text-align:center;transition:background .15s}
       .qs-drop.qs-drag{background:#b59aff17;border-color:#b59aff}.qs-drop p{margin:9px 0 0;font-size:12px;opacity:.6}
       .qs-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:0 20px 18px}.qs-file{font-size:13px;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -147,16 +180,13 @@ window.__ModuleLoader__.load({
       .qs-options{margin-top:27px}.fw-section-title{font-size:12px;font-weight:650;margin:0;padding-bottom:10px;border-bottom:1px solid #8995a62b}.qs-row{display:flex;gap:20px;justify-content:space-between;align-items:center;padding:16px 2px;border-bottom:1px solid #8995a61f}
       .qs-row strong{font-size:14px;font-weight:550}.qs-row small{display:block;opacity:.55;font-size:12px;margin-top:2px}
       .fw-native-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:18px;min-width:130px;max-width:220px;padding:8px 11px;border:1px solid var(--dsw-alias-border-l4,#8995a640);border-radius:9px;background:var(--dsw-alias-bg-layer-1,transparent);color:inherit;font:inherit;cursor:pointer;text-align:left}.fw-native-trigger:disabled{opacity:.4;cursor:default}.fw-native-trigger:focus-visible{outline:2px solid #b7a7f0;outline-offset:3px}.fw-duration{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.fw-seconds{display:flex;align-items:center;gap:6px;font-size:12px;opacity:.8}.fw-seconds input{width:64px;padding:8px;border:1px solid var(--dsw-alias-border-l4,#8885);border-radius:8px;font:inherit;color:inherit;background:transparent}.fw-field-error{font-size:11px;color:#e67676;flex-basis:100%;text-align:right}
-      .fw-library{margin-top:24px}.fw-library-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.fw-library-head h3{font-size:13px;font-weight:650;margin:0}.fw-library-head span{font-size:11px;opacity:.5}.fw-clips{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.fw-clip{min-width:0;overflow:hidden;border:1px solid var(--dsw-alias-border-l4,#8884);border-radius:12px;background:var(--dsw-alias-bg-layer-1,transparent)}.fw-clip[data-selected=true]{border-color:#b6a5efaa;box-shadow:0 0 0 1px #b6a5ef33}.fw-clip-preview{aspect-ratio:16/9;background:#101118;overflow:hidden;cursor:pointer}.fw-clip-preview video{width:100%;height:100%;display:block;object-fit:cover;pointer-events:none;opacity:0;transition:opacity .22s ease,transform .35s ease}.fw-clip-preview[data-ready=true] video{opacity:1}.fw-clip-preview:hover video{transform:scale(1.02)}.fw-clip-unavailable{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#b9b4c5;font-size:12px;cursor:default}.fw-clip-details{padding:13px}.fw-clip-text{min-width:0}.fw-clip-text strong{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}.fw-clip-text small{display:block;font-size:11px;opacity:.6;margin-top:3px}.fw-clip-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:12px}.fw-clip-select{font-size:12px;white-space:nowrap;padding:7px 9px}.fw-remove{font:11px system-ui;background:none;border:0;color:inherit;opacity:.55;padding:7px;cursor:pointer;margin-left:auto}.fw-remove:disabled{cursor:default;opacity:.2}.fw-library-empty{font-size:12px;opacity:.5;margin:0;padding:22px;border:1px dashed #8884;border-radius:10px}
+      .fw-library{min-width:0;border:0;padding:0;margin:24px 0 0}.fw-library-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.fw-library-head h3{font-size:13px;font-weight:650;margin:0}.fw-library-head span{font-size:11px;opacity:.5}.fw-clips{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.fw-clip{min-width:0;overflow:hidden;border:1px solid var(--dsw-alias-border-l4,#8884);border-radius:12px;background:var(--dsw-alias-bg-layer-1,transparent)}.fw-clip[data-selected=true]{border-color:#b6a5efaa;box-shadow:0 0 0 1px #b6a5ef33}.fw-clip-preview{aspect-ratio:16/9;background:#101118;overflow:hidden;cursor:pointer}.fw-clip-preview video{width:100%;height:100%;display:block;object-fit:cover;pointer-events:none;opacity:0;transition:opacity .22s ease,transform .35s ease}.fw-clip-preview[data-ready=true] video{opacity:1}.fw-clip-preview:hover video{transform:scale(1.02)}.fw-clip-unavailable{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#b9b4c5;font-size:12px;cursor:default}.fw-clip-details{padding:13px}.fw-clip-text{min-width:0}.fw-clip-text strong{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}.fw-clip-text small{display:block;font-size:11px;opacity:.6;margin-top:3px}.fw-clip-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:12px}.fw-clip-select{font-size:12px;white-space:nowrap;padding:7px 9px}.fw-remove{font:11px system-ui;background:none;border:0;color:inherit;opacity:.55;padding:7px;cursor:pointer;margin-left:auto}.fw-remove:disabled{cursor:default;opacity:.2}.fw-library-empty{font-size:12px;opacity:.5;margin:0;padding:22px;border:1px dashed #8884;border-radius:10px}
       .qs-row input[type=checkbox]{appearance:none;width:34px;height:20px;margin:0;border-radius:20px;background:#85839466;position:relative;flex:none;cursor:pointer;transition:background .15s}.qs-row input[type=checkbox]:after{content:'';position:absolute;top:3px;left:3px;width:14px;height:14px;background:#fff;border-radius:50%;box-shadow:0 1px 3px #0003;transition:transform .15s}.qs-row input[type=checkbox]:checked{background:#a394d9}.qs-row input[type=checkbox]:checked:after{transform:translateX(14px)}.qs-row input[type=checkbox]:focus-visible{outline:2px solid #b7a7f0;outline-offset:3px}.qs-row input[type=checkbox]:disabled{opacity:.4;cursor:default}.qs-row select{font:inherit;color:inherit;background:var(--dsw-alias-bg-layer-1,#8881);border:1px solid #8995a63c;border-radius:8px;padding:7px 10px}
       .qs-message{font-size:13px;margin:14px 0 0;min-height:21px;overflow-wrap:anywhere}.qs-message[data-error=true]{color:#e67676}
-      .qs-help{font-size:12px;opacity:.5;margin:14px 0 0}.fw-footer{display:flex;justify-content:space-between;gap:12px;font-size:11px;opacity:.38;margin-top:22px}.qs-player{position:fixed;inset:0;background:#080b10;z-index:2147483000;opacity:1;transition:opacity .4s ease}
-      .qs-player.qs-out{opacity:0;pointer-events:none}.qs-player video{width:100%;height:100%;display:block}.qs-player-bar{position:absolute;bottom:26px;right:26px;display:flex;gap:10px}
-      .qs-player button{font:14px system-ui;color:#fff;background:#10151bc9;border:1px solid #ffffff35;border-radius:24px;padding:11px 18px;cursor:pointer;backdrop-filter:blur(10px)}
-      .qs-player button:focus-visible{outline:2px solid #a5c6ff;outline-offset:3px}.qs-player-note{position:absolute;bottom:30px;left:28px;color:#ffffffa0;font:12px system-ui;pointer-events:none}
+      .qs-help{font-size:12px;opacity:.5;margin:14px 0 0}.fw-footer{display:flex;justify-content:space-between;gap:12px;font-size:11px;opacity:.38;margin-top:22px}
       .fw-window{margin-top:28px}.fw-window-body{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding-top:16px}.fw-window-body>.qs-help,.fw-window-body>.fw-field-error{flex-basis:100%;margin:0}.fw-window-fields{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.fw-window-fields label{display:flex;align-items:center;gap:6px;font-size:12px}.fw-window-fields input{font:inherit;color:inherit;background:var(--dsw-alias-bg-layer-1,#8881);border:1px solid #8995a640;border-radius:8px;padding:8px;width:88px}.fw-window-fields input:focus-visible{outline:2px solid #b7a7f0;outline-offset:2px}
       @media(max-width:560px){.fw-clips{grid-template-columns:1fr}.fw-heading{gap:10px}.fw-brand{width:44px;height:44px;border-radius:12px}.fw-status{padding:4px 7px}.qs-page h2{font-size:21px}.qs-actions{gap:8px}.qs-file{flex-basis:100%}.qs-row{gap:12px}.qs-row small{max-width:230px}.fw-footer{flex-wrap:wrap}}
-      @media(prefers-reduced-motion:reduce){.qs-player,.qs-row input[type=checkbox],.qs-row input[type=checkbox]:after{transition:none}}`;
+      @media(prefers-reduced-motion:reduce){.qs-row input[type=checkbox],.qs-row input[type=checkbox]:after{transition:none}}`;
     function FramewakeIcon({ size = 18, active = false } = {}) {
       return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true, focusable: false, style: { display: 'block', flexShrink: 0 }, 'data-framewake-icon': true },
         h('path', { d: 'M8 4H5a2 2 0 0 0-2 2v3m0 6v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M12 4h2', stroke: 'currentColor', strokeWidth: 1.65, strokeLinecap: 'round' }),
@@ -173,12 +203,27 @@ window.__ModuleLoader__.load({
         return value;
       } finally { clearTimeout(timer); }
     }
-    function uploadVideo(file, progress) {
+    // A full response also works with older hosts or a library changed elsewhere.
+    function mergeLibrary(library, response) {
+      if (!response.libraryDelta) return response;
+      const { libraryDelta: { added, removedId }, ...next } = response;
+      if (removedId) library = library.filter(item => item.id !== removedId);
+      if (added) library = [...library, added];
+      if (next.selectedId) {
+        const selected = library.find(item => item.id === next.selectedId);
+        if (selected && (selected.available !== Boolean(next.media) || (next.media && selected.bytes !== next.media.bytes))) {
+          library = library.map(item => item !== selected ? item : next.media ?? { ...item, available: false });
+        }
+      }
+      return { ...next, library };
+    }
+    function uploadVideo(file, revision, progress) {
       return new Promise((resolve, reject) => {
         const request = new XMLHttpRequest();
         request.open('POST', BASE + '/upload');
         request.setRequestHeader('Content-Type', 'application/octet-stream');
         request.setRequestHeader('X-Video-Name', encodeURIComponent(file.name));
+        if (revision) request.setRequestHeader('X-Framewake-Library', revision);
         request.timeout = 180000;
         request.upload.onprogress = event => { if (event.lengthComputable) progress(Math.round(event.loaded * 100 / event.total)); };
         request.onload = () => {
@@ -219,7 +264,12 @@ window.__ModuleLoader__.load({
     function Player({ config, onClose, preview = false }) {
       React.useEffect(() => {
         let mounted = true;
-        const player = createPlayer(config, { preview, onClose: () => { if (mounted) onClose(); } });
+        // Let StrictMode finish its synchronous mount/cleanup replay before
+        // claiming the one-shot startup player or allocating a preview decoder.
+        let player;
+        Promise.resolve().then(() => {
+          if (mounted) player = createPlayer(config, { preview, onClose: () => { if (mounted) onClose(); } });
+        });
         return () => { mounted = false; player?.dismiss(true); };
       }, []);
       return null;
@@ -299,8 +349,9 @@ window.__ModuleLoader__.load({
         if (launchClaimed) return;
         if (globalThis.__FRAMEWAKE_EARLY__) { launchClaimed = true; return; }
         let alive = true;
-        api('/config').then(value => {
-          if (!alive || launchClaimed) return;
+        launchRequest ??= api('/startup').finally(() => { launchRequest = null; });
+        launchRequest.then(value => {
+          if (!alive || launchClaimed || globalThis.__FRAMEWAKE_EARLY__) return;
           launchClaimed = true;
           if (value.enabled && value.media) setConfig(value);
         }).catch(() => {});
@@ -308,30 +359,80 @@ window.__ModuleLoader__.load({
       }, []);
       return config ? h(Player, { config, onClose: close }) : null;
     }
+    // One observer per plugin instance, released when the last card unmounts.
+    const previewTargets = new Map();
+    let previewObserver;
+    function observePreview(target, onChange) {
+      previewObserver ??= new IntersectionObserver(entries => {
+        for (const entry of entries) previewTargets.get(entry.target)?.(entry.isIntersecting);
+      }, { rootMargin: '120px 0px' });
+      previewTargets.set(target, onChange);
+      previewObserver.observe(target);
+      return () => {
+        previewObserver.unobserve(target);
+        previewTargets.delete(target);
+        if (!previewTargets.size) {
+          previewObserver.disconnect();
+          previewObserver = null;
+        }
+      };
+    }
+    function playClip(video) {
+      Promise.resolve(video.play()).catch(() => {});
+    }
     function ClipPreview({ item, onPreview }) {
       const [failed, setFailed] = React.useState(false);
       const [ready, setReady] = React.useState(false);
+      const [nearby, setNearby] = React.useState(typeof IntersectionObserver !== 'function');
+      const cardRef = React.useRef(null);
       const videoRef = React.useRef(null);
+      const hovered = React.useRef(false);
       const unavailable = item.available === false || failed;
+      const loadVideo = nearby && !unavailable;
+      React.useEffect(() => {
+        if (unavailable || typeof IntersectionObserver !== 'function') return;
+        return observePreview(cardRef.current, visible => {
+          setNearby(visible);
+          if (!visible) {
+            hovered.current = false;
+            setReady(false);
+          }
+        });
+      }, [unavailable]);
+      React.useEffect(() => {
+        if (!loadVideo) return;
+        const video = videoRef.current;
+        video.src = item.url;
+        if (hovered.current) playClip(video);
+        return () => {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+        };
+      }, [loadVideo, item.url]);
       return h('div', {
+        ref: cardRef,
         className: 'fw-clip-preview',
         'data-ready': ready ? 'true' : undefined,
         onMouseEnter: () => {
-          const video = videoRef.current;
-          if (!unavailable && video) Promise.resolve(video.play()).catch(() => {});
+          if (unavailable) return;
+          hovered.current = true;
+          if (videoRef.current) playClip(videoRef.current);
+          else setNearby(true);
         },
         onMouseLeave: () => {
-          const video = videoRef.current;
-          if (video) video.pause();
+          hovered.current = false;
+          videoRef.current?.pause();
         },
         onClick: () => {
+          hovered.current = false;
+          videoRef.current?.pause();
           if (!unavailable) onPreview?.();
         },
       }, unavailable
         ? h('div', { className: 'fw-clip-unavailable' }, h(FramewakeIcon, { size: 26 }), h('span', null, item.available === false ? '视频文件不存在' : '视频暂时无法预览'))
-        : h('video', {
+        : nearby && h('video', {
           ref: videoRef,
-          src: item.url,
           playsInline: true,
           preload: 'auto',
           muted: true,
@@ -342,8 +443,29 @@ window.__ModuleLoader__.load({
           onError: () => setFailed(true),
         }));
     }
+    const ClipCard = React.memo(function ClipCard({ item, selected, onPreview, change, write }) {
+      const unavailable = item.available === false;
+      const preview = () => onPreview(item);
+      return h('li', { className: 'fw-clip', 'data-selected': selected },
+        h(ClipPreview, { item, onPreview: preview }),
+        h('div', { className: 'fw-clip-details' },
+          h('div', { className: 'fw-clip-text' },
+            h('strong', { title: item.name }, item.name),
+            h('small', null, `${(item.bytes / 1048576).toFixed(1)} MB · ${unavailable ? '文件不存在' : selected ? '当前启动片' : '已导入'}`)),
+          h('div', { className: 'fw-clip-actions' },
+            h('button', { type: 'button', className: 'qs-btn fw-clip-select', disabled: unavailable, 'aria-label': `预览启动效果 ${item.name}`, onClick: preview }, '预览启动效果'),
+            h('button', { type: 'button', className: 'qs-btn fw-clip-select', disabled: unavailable || selected, onClick: () => change({ selectedId: item.id }) }, selected ? '已选用' : '设为开场'),
+            h('button', { type: 'button', className: 'fw-remove', 'aria-label': `移出 ${item.name}`, onClick: () => write('/remove', { id: item.id }, '已从素材库移出，原视频不受影响。') }, '移出'))));
+    });
     function Settings() {
       const [config, setConfig] = React.useState(null);
+      // Keep card callbacks stable across insertions and removals. Actions
+      // must send the revision belonging to the latest accepted response.
+      const latestConfig = React.useRef(null);
+      const acceptConfig = React.useCallback(value => {
+        latestConfig.current = value;
+        setConfig(value);
+      }, []);
       const [busy, setBusy] = React.useState(false);
       const busyRef = React.useRef(false);
       const inputRef = React.useRef(null);
@@ -355,29 +477,31 @@ window.__ModuleLoader__.load({
       const closePreview = React.useCallback(() => setPreview(null), []);
       React.useEffect(() => {
         let alive = true;
-        api('/config').then(value => { if (alive) setConfig(value); }).catch(() => { if (alive) { setError(true); setMessage('读取失败，请关闭设置后重试'); } });
+        settingsRequest ??= api('/config').finally(() => { settingsRequest = null; });
+        settingsRequest.then(value => { if (alive) acceptConfig(value); }).catch(() => { if (alive) { setError(true); setMessage('读取失败，请关闭设置后重试'); } });
         return () => { alive = false; };
-      }, []);
-      async function run(task, success) {
+      }, [acceptConfig]);
+      const run = React.useCallback(async (task, success) => {
         if (busyRef.current) return;
         busyRef.current = true; setBusy(true); setError(false); setMessage('');
-        try { const value = await task(); setConfig(value); setMessage(typeof success === 'function' ? success() : success); }
+        try { const value = await task(); acceptConfig(value); setMessage(typeof success === 'function' ? success() : success); }
         catch (failure) { setError(true); setMessage(failure.message || '操作失败，请重试'); }
         finally { busyRef.current = false; setBusy(false); setProgress(null); }
-      }
+      }, [acceptConfig]);
       const choose = files => {
-        if (!files?.length || busyRef.current) return;
+        if (!latestConfig.current || !files?.length || busyRef.current) return;
         let imported = 0;
         const failures = [];
         return run(async () => {
-          let latest = config;
+          let latest = latestConfig.current;
           for (let i = 0; i < files.length; i++) {
             const file = files[i];
             try {
               setMessage(`正在导入 ${i + 1}/${files.length}：${file.name}`);
               await validateVideo(file);
-              latest = await uploadVideo(file, value => setProgress(Math.round((i + value / 100) * 100 / files.length)));
-              imported++; setConfig(latest);
+              const response = await uploadVideo(file, latest.libraryRevision, value => setProgress(Math.round((i + value / 100) * 100 / files.length)));
+              latest = mergeLibrary(latest.library, response);
+              imported++;
             } catch (failure) { failures.push(`${file.name}：${failure.message}`); }
           }
           if (!imported) throw new Error(failures[0] || '没有导入视频');
@@ -385,11 +509,31 @@ window.__ModuleLoader__.load({
           return latest;
         }, () => failures.length ? `已导入 ${imported} 个，${failures.length} 个失败。${failures[0]}` : `已导入 ${imported} 个视频，已自动保存。`);
       };
-      const change = patch => run(() => api('/config', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }), '已保存。');
+      const library = config?.library;
+      const selectedId = config?.selectedId;
+      const write = React.useCallback((suffix, body, success) => run(async () => {
+        const { library, libraryRevision } = latestConfig.current;
+        const headers = {};
+        if (libraryRevision) headers['X-Framewake-Library'] = libraryRevision;
+        if (body) headers['Content-Type'] = 'application/json';
+        const response = await api(suffix, {
+          method: suffix === '/config' ? 'PATCH' : 'POST', headers, body: JSON.stringify(body),
+        });
+        return mergeLibrary(library, response);
+      }, success), [run]);
+      const change = React.useCallback(patch => write('/config', patch, '已保存。'), [write]);
       const drop = event => {
         event.preventDefault(); event.stopPropagation(); setDrag(false);
         choose(Array.from(event.dataTransfer?.files || []));
       };
+      // Reuse the same children through progress, drag and preference updates.
+      // A fieldset disables its buttons as a group while a request is pending.
+      const previewClip = React.useCallback(item => {
+        if (!busyRef.current && item.available !== false) setPreview(item);
+      }, []);
+      const clips = React.useMemo(() => library?.map(item => h(ClipCard, {
+        key: item.id, item, selected: selectedId === item.id, onPreview: previewClip, change, write,
+      })), [library, selectedId, previewClip, change, write]);
       const row = (title, description, control) => h('div', { className: 'qs-row' }, h('div', null, h('strong', null, title), h('small', null, description)), control);
       return h('section', { className: 'qs-page', 'aria-busy': busy },
         h('style', null, css),
@@ -406,17 +550,10 @@ window.__ModuleLoader__.load({
           h('div', { className: 'qs-actions' },
             h('span', { className: 'qs-file', title: config?.media?.name || '' }, config?.media ? `${config.media.name} · ${(config.media.bytes / 1048576).toFixed(1)} MB` : '还没有选择视频'),
             h('button', { type: 'button', className: 'qs-btn', disabled: busy || !config?.media, onClick: () => setPreview(config.media) }, '预览启动效果'),
-            h('button', { type: 'button', className: 'qs-btn', disabled: busy || !config?.media, onClick: () => run(() => api('/clear', { method: 'POST' }), '已取消选择，启动时不会播放。') }, '取消选择'))),
-        config ? h('section', { className: 'fw-library', 'aria-label': '视频素材库' },
-          h('div', { className: 'fw-library-head' }, h('h3', null, '视频素材库'), h('span', null, `${config.library?.length || 0} 个视频`)),
-          config.library?.length ? h('ul', { className: 'fw-clips' }, config.library.map(item => h('li', { key: item.id, className: 'fw-clip', 'data-selected': config.selectedId === item.id },
-            h(ClipPreview, { item, onPreview: () => { if (!busy && item.available !== false) setPreview(item); } }),
-            h('div', { className: 'fw-clip-details' },
-            h('div', { className: 'fw-clip-text' }, h('strong', { title: item.name }, item.name), h('small', null, `${(item.bytes / 1048576).toFixed(1)} MB · ${item.available === false ? '文件不存在' : config.selectedId === item.id ? '当前启动片' : '已导入'}`)),
-            h('div', { className: 'fw-clip-actions' },
-            h('button', { type: 'button', className: 'qs-btn fw-clip-select', disabled: busy || item.available === false, 'aria-label': `预览启动效果 ${item.name}`, onClick: () => setPreview(item) }, '预览启动效果'),
-            h('button', { type: 'button', className: 'qs-btn fw-clip-select', disabled: busy || item.available === false || config.selectedId === item.id, onClick: () => change({ selectedId: item.id }) }, config.selectedId === item.id ? '已选用' : '设为开场'),
-            h('button', { type: 'button', className: 'fw-remove', disabled: busy, 'aria-label': `移出 ${item.name}`, onClick: () => run(() => api('/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: item.id }) }), '已从素材库移出，原视频不受影响。') }, '移出'))))))
+            h('button', { type: 'button', className: 'qs-btn', disabled: busy || !config?.media, onClick: () => write('/clear', undefined, '已取消选择，启动时不会播放。') }, '取消选择'))),
+        config ? h('fieldset', { className: 'fw-library', disabled: busy, 'aria-label': '视频素材库' },
+          h('div', { className: 'fw-library-head' }, h('h3', null, '视频素材库'), h('span', null, `${clips?.length || 0} 个视频`)),
+          clips?.length ? h('ul', { className: 'fw-clips' }, clips)
             : h('p', { className: 'fw-library-empty' }, '导入的视频会保存在这里。首次导入自动选用第一段，之后可以随时切换。')) : null,
         config ? h('div', { className: 'qs-options' }, h('h3', { className: 'fw-section-title' }, '播放偏好'),
           row('启动时播放', '每次打开 DSH 播放一次，随时可以跳过。', h('input', { type: 'checkbox', checked: config.enabled, disabled: busy, 'aria-label': '启动时播放', onChange: event => change({ enabled: event.target.checked }) })),
@@ -425,7 +562,7 @@ window.__ModuleLoader__.load({
           row('画面比例', '完整显示保留全画面；铺满窗口会裁掉部分边缘。', h(NativeDropdown, { label: '画面比例', value: config.fit, disabled: busy, items: [{ id: 'cover', label: '铺满窗口' }, { id: 'contain', label: '完整显示' }], onChange: value => change({ fit: value }) }))) : null,
         config ? h(WindowSizeControl, { value: config.windowSize, supported: config.windowSupported, result: config.windowResult, disabled: busy,
           onSave: value => change({ windowSize: value }),
-          onApply: () => run(() => api('/window/apply', { method: 'POST' }), '已应用窗口尺寸。') }) : null,
+          onApply: () => write('/window/apply', undefined, '已应用窗口尺寸。') }) : null,
         h('p', { className: 'qs-message', 'data-error': error, role: error ? 'alert' : 'status', 'aria-live': 'polite' }, message),
         h('p', { className: 'qs-help' }, '选择后自动保存，视频仅保存在本机。'),
         h('footer', { className: 'fw-footer' }, h('span', null, `启动设置 ${VERSION}`), h('span', null, 'MP4 / WebM · 最长 5 分钟')),

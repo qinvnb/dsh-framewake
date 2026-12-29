@@ -35,6 +35,7 @@ Supports MP4 / WebM up to 256 MB and 5 minutes; H.264 MP4 is recommended.
 The intro starts from DSH's structured Host boot injections, before the React plugin client loads. It plays only once per launch.
 Cover fitting is the default; contain fitting remains available in settings. Electron's earliest native loading stage still precedes Host injections and is not replaced.
 Browser autoplay restrictions may mute sound until the user interacts.
+Both startup and full-screen preview release the interface if playback does not start within 10 seconds or stays paused or buffering for 12 seconds. Repeated buffering events cannot extend the wait. Playback must resume before a new buffering interval can begin.
 
 ### Windows window size
 

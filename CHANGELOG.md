@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.7
+
+- Fix HTTP 503 errors on DSH 0.4.0-rc.1 when loading startup videos, managing the video library, or changing playback and window settings. All seven routes now use the authenticated peer supplied by DSH and retain legacy authentication and origin checks.
+- Load only the selected clip during startup, reuse the media index for range requests, and return incremental library changes when the client has the current revision.
+
 ## 0.4.6
 
 - Remove native browser `<video controls>` (progress bar, play button, and initial seek buffering spinner) from library preview cards; cards now display clean chromeless covers with muted hover playback and click-to-preview.

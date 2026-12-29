@@ -28,18 +28,21 @@ export function runEarlyBoot(config, options = {}) {
   note.textContent = 'Esc 跳过';
   note.style.cssText = 'position:absolute;left:24px;bottom:32px;color:#ffffff99;font:12px system-ui;cursor:pointer';
   overlay.append(video, note);
-  let watchdog;
+  let phase = 'loading';
+  let deadline;
+  let phaseTimer;
   let hardLimit;
   let removal;
-  let durationTimer;
-  let playedMilliseconds = 0;
-  let startedAt = null;
+  let remaining = duration * 1000;
   let disposed = false;
   const now = () => globalThis.performance?.now?.() ?? Date.now();
-  function pauseClock() {
-    if (startedAt !== null) playedMilliseconds += Math.max(0, now() - startedAt);
-    startedAt = null;
-    clearTimeout(durationTimer);
+  // One timer for the current phase, plus the independent overall limit.
+  // A media event can run before an already-due timer on a busy renderer.
+  function enter(next, milliseconds, at = now()) {
+    clearTimeout(phaseTimer);
+    phase = next;
+    deadline = at + milliseconds;
+    phaseTimer = setTimeout(() => finish(), Math.ceil(milliseconds));
   }
   const previousFocus = document.activeElement;
   const events = [];
@@ -47,29 +50,45 @@ export function runEarlyBoot(config, options = {}) {
     target.addEventListener(type, handler, capture);
     events.push(() => target.removeEventListener(type, handler, capture));
   }
+  function onPageHide() { finish(true); }
   function cleanup() {
     if (disposed) return;
     disposed = true;
-    clearTimeout(watchdog); clearTimeout(hardLimit); clearTimeout(removal); pauseClock();
-    for (const dispose of events.splice(0)) dispose();
-    video.pause();
-    overlay.remove(); style.remove(); root.removeAttribute('data-framewake-early');
-    state.active = false; state.done = true;
+    clearTimeout(removal);
+    window.removeEventListener('pagehide', onPageHide);
+    // Abort any pending range requests and release the decoder after the fade.
+    try {
+      video.removeAttribute('src');
+      video.load();
+    } catch { /* Cleanup must still release the overlay and input. */ }
+    overlay.remove(); style.remove();
+    // The global marker outlives the player. Don't retain its dismiss closure.
+    if (!preview && globalThis.__FRAMEWAKE_EARLY__ === state) {
+      globalThis.__FRAMEWAKE_EARLY__ = { active: false, done: true };
+    }
     if (previousFocus?.isConnected) previousFocus.focus();
     options.onClose?.();
   }
   function finish(immediate = false) {
-    if (!state.active) return;
+    if (!state.active) {
+      if (immediate) cleanup();
+      return;
+    }
     state.active = false; state.done = true;
-    clearTimeout(watchdog); clearTimeout(hardLimit); pauseClock();
+    clearTimeout(phaseTimer); clearTimeout(hardLimit);
     for (const dispose of events.splice(0)) dispose();
     root.removeAttribute('data-framewake-early');
     video.muted = true;
+    // Freeze the last frame while fading instead of decoding another 350 ms.
+    try { video.pause(); } catch { /* Still release the media source below. */ }
+    if (immediate || phase === 'loading' || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) {
+      cleanup();
+      return;
+    }
     overlay.style.opacity = '0'; overlay.style.pointerEvents = 'none';
-    if (immediate) cleanup();
-    else removal = setTimeout(cleanup, 350);
+    removal = setTimeout(cleanup, 350);
   }
-  state.dismiss = immediate => { if (immediate) cleanup(); else finish(); };
+  state.dismiss = finish;
   function play() {
     try {
       Promise.resolve(video.play()).catch(() => {
@@ -80,20 +99,33 @@ export function runEarlyBoot(config, options = {}) {
     } catch { finish(); }
   }
   listen(video, 'playing', () => {
-    if (!state.active) return;
-    video.style.opacity = '1';
-    clearTimeout(watchdog);
-    if (duration > 0 && startedAt === null) {
-      startedAt = now();
-      durationTimer = setTimeout(() => finish(), Math.max(0, duration * 1000 - playedMilliseconds));
-    }
-    const seconds = duration > 0 ? Math.max(0, duration - playedMilliseconds / 1000)
-      : Number.isFinite(video.duration) ? Math.max(1, Math.min(300, video.duration - video.currentTime)) : 300;
-    watchdog = setTimeout(() => finish(), (seconds + 5) * 1000);
+    if (!state.active || phase === 'playing') return;
+    const at = now();
+    if (at >= deadline) return finish();
+    if (phase === 'loading') video.style.opacity = '1';
+    if (duration > 0) return enter('playing', remaining, at);
+    // Normal full playback ends on "ended". Allow five seconds of slack.
+    const seconds = Number.isFinite(video.duration) ? Math.max(1, Math.min(300, video.duration - video.currentTime)) : 300;
+    enter('playing', (seconds + 5) * 1000, at);
   });
-  listen(video, 'waiting', () => { pauseClock(); clearTimeout(watchdog); watchdog = setTimeout(() => finish(), 12000); });
-  listen(video, 'pause', pauseClock);
-  listen(video, 'ended', () => { if (duration > 0 && state.active) { video.currentTime = 0; play(); } else finish(); });
+  function suspendPlayback() {
+    // "waiting" also fires before the first frame and may repeat during a stall.
+    if (!state.active || phase !== 'playing') return;
+    const at = now();
+    if (at >= deadline) return finish();
+    if (duration > 0) remaining = Math.min(remaining, deadline - at);
+    enter('buffering', 12000, at);
+  }
+  listen(video, 'waiting', suspendPlayback);
+  listen(video, 'pause', suspendPlayback);
+  listen(video, 'ended', () => {
+    if (!duration) return finish();
+    // A fallback restart can arrive without an intervening pause event.
+    suspendPlayback();
+    if (!state.active) return;
+    video.currentTime = 0;
+    play();
+  });
   listen(video, 'error', () => finish());
   listen(window, 'pointerdown', event => event.stopPropagation(), true);
   listen(window, 'click', event => {
@@ -106,16 +138,17 @@ export function runEarlyBoot(config, options = {}) {
       event.preventDefault(); event.stopPropagation(); finish();
     }
   }, true);
-  listen(window, 'pagehide', () => finish(true));
+  // Keep this listener during the fade, when the removal timer can be suspended.
+  window.addEventListener('pagehide', onPageHide);
   try {
     root.setAttribute('data-framewake-early', '');
     (document.head || root).append(style);
     root.append(overlay);
     overlay.focus();
-    watchdog = setTimeout(() => finish(), 10000);
+    enter('loading', 10000);
     hardLimit = setTimeout(() => finish(), duration > 0 ? (duration + 30) * 1000 : 310000);
     video.src = config.media.url;
     play();
-  } catch { cleanup(); }
+  } catch { finish(true); }
   return state;
 }

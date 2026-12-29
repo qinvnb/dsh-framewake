@@ -22,9 +22,20 @@ test('Windows size controls validate drafts and require saving before immediate 
   const unavailable = f.mount(entry.type, { supported: false, onSave() {}, onApply() {} });
   assert.equal(nodes(unavailable.tree, n => n.props['aria-label'] === '自定义启动尺寸')[0].props.disabled, true);
 });
-function harness({ playbackFails = false, earlyBoot = false } = {}) {
+function harness({ playbackFails = false, earlyBoot = false, IntersectionObserver, deltas = false } = {}) {
   let stored = initial();
+  let revision = 0;
+  if (deltas) stored.libraryRevision = String(revision);
+  function response(headers, changes = {}) {
+    if (!deltas) return stored;
+    const current = stored.libraryRevision;
+    if (changes.added || changes.removedId) stored.libraryRevision = String(++revision);
+    if (headers?.['X-Framewake-Library'] !== current) return stored;
+    const { library, ...rest } = stored;
+    return { ...rest, libraryDelta: changes };
+  }
   const uploads = [];
+  const requests = [];
   const events = new Map();
   const timers = new Map();
   let timerIndex = 0;
@@ -38,11 +49,11 @@ function harness({ playbackFails = false, earlyBoot = false } = {}) {
     append(...children) { for (const child of children) { child.parent = this; this.children.push(child); } }
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
     setAttribute(key, value) { this.attributes[key] = value; }
-    removeAttribute(key) { delete this.attributes[key]; }
+    removeAttribute(key) { delete this.attributes[key]; if (key === 'src') delete this.source; }
     addEventListener(type, callback) { if (!this.listeners.has(type)) this.listeners.set(type, new Set()); this.listeners.get(type).add(callback); }
     removeEventListener(type, callback) { this.listeners.get(type)?.delete(callback); }
     focus() {}
-    load() {}
+    load() { this.loads = (this.loads || 0) + 1; }
     set src(value) { this.source = value; queueMicrotask(() => this.onloadedmetadata?.()); }
     get src() { return this.source; }
     play() { this.plays++; if (!playbackFails) queueMicrotask(() => { for (const listener of this.listeners.get('playing') || []) listener(); }); return playbackFails ? Promise.reject(new Error('decode failure')) : Promise.resolve(); }
@@ -50,8 +61,10 @@ function harness({ playbackFails = false, earlyBoot = false } = {}) {
   }
   const input = { clicks: 0, click() { this.clicks++; } };
   const React = {
+    memo: render => ({ render }),
     createElement(type, props, ...children) {
-      if (props?.ref && typeof type === 'string') props.ref.current = type === 'video' ? playerVideo : type === 'input' ? input : { focus() {} };
+      if (type?.render) return type.render(props);
+      if (props?.ref && typeof type === 'string') props.ref.current ??= type === 'input' ? input : new Element(type);
       return { type, props: props || {}, children: children.flat().filter(value => value !== null && value !== false && value !== undefined) };
     },
     useState(value) {
@@ -61,7 +74,13 @@ function harness({ playbackFails = false, earlyBoot = false } = {}) {
       return [owner.values[i], next => { owner.values[i] = typeof next === 'function' ? next(owner.values[i]) : next; }];
     },
     useRef(value) { const i = current.cursor++; return current.values[i] ||= { current: value }; },
-    useCallback(callback) { current.cursor++; return callback; },
+    useMemo(make, deps) {
+      const i = current.cursor++;
+      const previous = current.values[i];
+      if (!previous || deps.some((value, j) => value !== previous.deps[j])) current.values[i] = { deps, value: make() };
+      return current.values[i].value;
+    },
+    useCallback(callback, deps) { return React.useMemo(() => callback, deps); },
     useEffect(callback, deps) {
       const i = current.cursor++;
       const previous = current.effects[i];
@@ -79,7 +98,7 @@ function harness({ playbackFails = false, earlyBoot = false } = {}) {
       const selectedId = stored.selectedId || id;
       const library = [...stored.library, item];
       stored = { ...stored, library, selectedId, media: library.find(entry => entry.id === selectedId) };
-      this.status = 200; this.responseText = JSON.stringify(stored);
+      this.status = 200; this.responseText = JSON.stringify(response(this.headers, { added: item }));
       queueMicrotask(() => { this.upload.onprogress?.({ lengthComputable: true, loaded: file.size, total: file.size }); this.onload(); });
     }
   }
@@ -96,13 +115,21 @@ function harness({ playbackFails = false, earlyBoot = false } = {}) {
       return node;
     },
   };
-  const context = vm.createContext({ window, document, XMLHttpRequest: XHR, ...(earlyBoot ? { __FRAMEWAKE_EARLY__: { active: false, done: true } } : {}),
+  const context = vm.createContext({ window, document, IntersectionObserver, XMLHttpRequest: XHR, ...(earlyBoot ? { __FRAMEWAKE_EARLY__: { active: false, done: true } } : {}),
     URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
     setTimeout(callback, delay) { const id = ++timerIndex; timers.set(id, { callback, delay }); return id; }, clearTimeout(id) { timers.delete(id); },
     fetch: async (url, options) => {
+      requests.push(url);
       if (options.method === 'PATCH') { stored = { ...stored, ...JSON.parse(options.body) }; stored.media = stored.library.find(item => item.id === stored.selectedId) || null; }
       if (url.endsWith('/clear')) { stored.media = null; stored.selectedId = null; }
-      return { ok: true, json: async () => structuredClone(stored) };
+      const changes = {};
+      if (url.endsWith('/remove')) {
+        changes.removedId = JSON.parse(options.body).id;
+        stored.library = stored.library.filter(item => item.id !== changes.removedId);
+        if (stored.selectedId === changes.removedId) { stored.selectedId = null; stored.media = null; }
+      }
+      const value = structuredClone(response(options.headers, changes));
+      return { ok: true, json: async () => value };
     }, AbortController, console,
   });
   vm.runInContext(code, context);
@@ -120,7 +147,7 @@ function harness({ playbackFails = false, earlyBoot = false } = {}) {
     instance.unmount = () => instance.effects.forEach(effect => effect?.cleanup?.());
     instance.render(); return instance;
   }
-  return { components, mount, uploads, input, events, timers, NativeMenu, get playerVideo() { return playerVideo; }, stored: () => stored };
+  return { components, mount, uploads, requests, input, events, timers, NativeMenu, get playerVideo() { return playerVideo; }, stored: () => stored };
 }
 function nodes(tree, predicate) {
   if (!tree || typeof tree !== 'object') return [];
@@ -143,7 +170,54 @@ test('choosing a Chinese video opens the actual input, uploads the File and disp
   assert.equal(nodes(page.tree, n => n.props.className === 'qs-screen').length, 0);
   const clip = nodes(page.tree, n => typeof n.type === 'function' && n.props.item?.name === file.name)[0];
   const preview = f.mount(clip.type, clip.props);
-  assert.ok(nodes(preview.tree, n => n.type === 'video' && !n.props.controls && !n.props.onLoadedMetadata && n.props.muted && n.props.loop && n.props.src === f.stored().media.url).length);
+  preview.flush();
+  const video = nodes(preview.tree, n => n.type === 'video')[0];
+  assert.ok(!video.props.controls && !video.props.onLoadedMetadata && video.props.muted && video.props.loop);
+  assert.equal(video.props.ref.current.src, f.stored().media.url, 'fallback without IntersectionObserver');
+  preview.unmount();
+});
+test('library previews share one observer and release media when leaving the viewport', async () => {
+  const targets = new Set();
+  let notify, observers = 0, disconnected = 0;
+  const f = harness({ IntersectionObserver: class {
+    constructor(cb) { notify = cb; observers++; }
+    observe(el) { targets.add(el); }
+    unobserve(el) { targets.delete(el); }
+    disconnect() { disconnected++; }
+  } });
+  const page = f.mount(f.components['settings.section']); page.flush(); await tick(); page.render();
+  const files = ['a.mp4', 'b.mp4'].map(name => ({ name, size: 100 }));
+  nodes(page.tree, n => n.props.type === 'file')[0].props.onChange({ target: { files } });
+  await tick(); page.render();
+  const cards = nodes(page.tree, n => n.props.item).map(n => f.mount(n.type, n.props));
+  for (const card of cards) {
+    card.flush();
+    assert.equal(nodes(card.tree, n => n.type === 'video').length, 0);
+  }
+  assert.equal(observers, 1); assert.equal(targets.size, 2);
+  const [first, second] = cards;
+  const show = (card, isIntersecting) => {
+    notify([{ target: card.tree.props.ref.current, isIntersecting }]);
+    card.render(); card.flush();
+  };
+  show(first, true);
+  const video = first.tree.children[0].props.ref.current;
+  assert.equal(video.src, f.stored().library[0].url);
+  first.tree.children[0].props.onLoadedData();
+  first.render(); assert.equal(first.tree.props['data-ready'], 'true');
+  first.tree.props.onMouseEnter(); assert.equal(video.plays, 1);
+  first.tree.props.onMouseLeave(); assert.equal(video.pauses, 1);
+  show(first, false);
+  assert.equal(video.src, undefined); assert.equal(video.loads, 1);
+  assert.equal(first.tree.children.length, 0);
+  assert.equal(first.tree.props['data-ready'], undefined);
+  first.unmount(); assert.equal(targets.size, 1); assert.equal(disconnected, 0);
+  second.tree.props.onMouseEnter(); second.render(); second.flush();
+  const other = second.tree.children[0].props.ref.current;
+  assert.equal(other.plays, 1, 'hover before the intersection callback starts playback');
+  second.tree.props.onClick(); assert.equal(other.pauses, 1);
+  second.unmount();
+  assert.equal(other.src, undefined); assert.equal(disconnected, 1); assert.equal(targets.size, 0);
 });
 test('multiple-file import and a partial failure preserve the existing selection', async () => {
   const f = harness(); const page = f.mount(f.components['settings.section']); page.flush(); await tick(); page.render();
@@ -163,6 +237,53 @@ test('multiple-file import and a partial failure preserve the existing selection
   assert.equal(f.stored().media.name, 'one.mp4');
   assert.ok(nodes(page.tree, n => n.props.role === 'alert').some(n => n.children.some(text => String(text).includes('1 个失败'))));
 });
+test('settings share only a pending read and reuse unchanged library cards during unrelated updates', async () => {
+  const f = harness({ deltas: true });
+  const page = f.mount(f.components['settings.section']);
+  page.flush();
+  for (const effect of page.effects) { effect?.cleanup?.(); if (effect) effect.cleanup = effect.callback(); }
+  await tick(); page.render();
+  assert.deepEqual(f.requests, ['/framewake/config']);
+  const find = test => nodes(page.tree, test)[0];
+  const cards = () => nodes(page.tree, n => n.props.className === 'fw-clip');
+  const files = ['one.mp4', 'bad.txt', 'two.mp4'].map(name => ({ name, size: 100 }));
+  find(n => n.props.type === 'file').props.onChange({ target: { files } });
+  page.render();
+  assert.equal(find(n => n.type === 'fieldset').props.disabled, true);
+  await tick(); page.render();
+  assert.equal(find(n => n.type === 'fieldset').props.disabled, false);
+  assert.deepEqual(f.uploads.map(entry => entry.headers['X-Framewake-Library']), ['0', '1']);
+  assert.equal(cards().length, 2);
+  assert.ok(find(n => n.props.role === 'alert'));
+  const original = cards()[0];
+  find(n => n.props.onDragOver).props.onDragOver({ preventDefault() {} }); page.render();
+  assert.equal(cards()[0], original);
+  find(n => n.props.onDragLeave).props.onDragLeave(); page.render();
+  find(n => n.props['aria-label'] === '播放声音').props.onChange({ target: { checked: true } });
+  page.render(); assert.equal(cards()[0], original);
+  await tick(); page.render();
+  assert.equal(cards()[0], original);
+  assert.equal(find(n => n.props['aria-label'] === '播放声音').props.checked, true);
+  find(n => n.children.includes('设为开场')).props.onClick(); await tick(); page.render();
+  assert.equal(cards()[1].props['data-selected'], true);
+  find(n => n.props['aria-label'] === '移出 one.mp4').props.onClick(); await tick(); page.render();
+  assert.equal(cards().length, 1);
+  assert.equal(cards()[0].props['data-selected'], true);
+  find(n => n.children.includes('取消选择')).props.onClick(); await tick(); page.render();
+  assert.equal(cards()[0].props['data-selected'], false);
+  // Another window has replaced the list. The next full response must win.
+  f.stored().libraryRevision = 'different';
+  f.stored().library = [];
+  find(n => n.props['aria-label'] === '启动时播放').props.onChange({ target: { checked: false } });
+  await tick(); page.render();
+  assert.equal(cards().length, 0);
+  page.unmount();
+  const previousRequests = f.requests.length;
+  const reopened = f.mount(f.components['settings.section']);
+  reopened.flush(); await tick();
+  assert.equal(f.requests.length, previousRequests + 1);
+  assert.equal(f.requests.at(-1), '/framewake/config');
+});
 test('startup player is skipped when no video is selected and a StrictMode effect retry can still play a selected video', async () => {
   const f = harness();
   const first = f.mount(f.components['shell.overlay']); first.flush(); await tick(); assert.equal(first.render(), null); first.unmount();
@@ -173,9 +294,14 @@ test('startup player is skipped when no video is selected and a StrictMode effec
   const startup = g.mount(g.components['shell.overlay']); startup.flush();
   for (const effect of startup.effects) { effect?.cleanup?.(); if (effect) effect.cleanup = effect.callback(); }
   await tick(); const player = startup.render(); assert.equal(typeof player.type, 'function');
+  assert.equal(g.requests.filter(url => url === '/framewake/startup').length, 1);
   let closed = false;
-  const instance = g.mount(player.type, { ...player.props, onClose: () => { closed = true; } }); instance.flush(); await tick();
-  assert.ok(g.playerVideo.plays > 0);
+  const instance = g.mount(player.type, { ...player.props, onClose: () => { closed = true; } }); instance.flush();
+  for (const effect of instance.effects) { effect?.cleanup?.(); if (effect) effect.cleanup = effect.callback(); }
+  await tick();
+  assert.equal(g.playerVideo.plays, 1);
+  assert.equal(g.events.get('keydown').size, 1);
+  assert.ok(g.playerVideo.src);
   for (const callback of g.events.get('keydown')) callback({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
   instance.render(); instance.flush();
   assert.equal(g.events.get('click').size, 0);
@@ -191,7 +317,8 @@ test('two rejected play attempts automatically release the overlay rather than b
   const instance = f.mount(player.type, { ...player.props, onClose: () => { closed = true; } }); instance.flush(); await tick();
   instance.render(); instance.flush();
   assert.equal(f.playerVideo.plays, 2);
-  for (const timer of f.timers.values()) if (timer.delay === 350) timer.callback();
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.playerVideo.src, undefined);
   assert.equal(closed, true); assert.equal(f.events.get('click').size, 0); instance.unmount();
 });
 test('client does not replay a video already owned or completed by the early boot player', async () => {
@@ -200,6 +327,7 @@ test('client does not replay a video already owned or completed by the early boo
   nodes(page.tree, n => n.props.type === 'file')[0].props.onChange({ target: { files: [{ name: 'intro.mp4', size: 100 }], value: '' } }); await tick(); await tick();
   const startup = f.mount(f.components['shell.overlay']); startup.flush(); await tick();
   assert.equal(startup.render(), null);
+  assert.ok(!f.requests.includes('/framewake/startup'));
 });
 test('fitting control uses the DSH Menu component and custom seconds save only valid values', async () => {
   const f = harness(); const page = f.mount(f.components['settings.section']); page.flush(); await tick(); page.render();
