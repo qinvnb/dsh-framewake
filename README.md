@@ -2,13 +2,15 @@
 
 <img src="icon.svg" alt="启动设置图标" width="80" />
 
-[English](README.en.md) · [下载安装包](https://github.com/qinvnb/dsh-framewake/releases/latest) · [使用步骤](#使用)
+中文 | [English](./README.en.md)
+
+[![npm 版本](https://img.shields.io/npm/v/dsh-framewake)](https://www.npmjs.com/package/dsh-framewake)
 
 **设置 DSH 启动视频、播放时长和窗口大小。**
 
 为 DeepSeek Harness 定制视频开场。直接选择或拖入本机视频，自动保存、即时预览，不需要搬文件或填写路径。
 
-
+[安装](#安装) · [更新与迁移](#更新与迁移) · [离线安装](#离线安装) · [使用步骤](#使用)
 
 ## 功能
 
@@ -27,11 +29,57 @@
 
 ## 安装
 
-1. 在 [最新 GitHub Release](https://github.com/qinvnb/dsh-framewake/releases/latest) 的 **Assets** 中下载 `dsh-framewake-<version>.tgz`。
-2. 打开 DSH **插件 → 添加插件**，填写下载包的本机绝对路径并安装。
-3. 完整退出并重新打开 DSH，在 **设置 → 启动设置** 中导入视频。
+需要 **Node.js 24 或更高版本**。
 
-从源码安装时，在仓库根目录运行 `npm pack`，再用生成的 `.tgz` 执行第 2 步。
+### 通过 npm 安装（推荐）
+
+在 DSH 的 **插件 → 添加插件** 中输入 [`dsh-framewake`](https://www.npmjs.com/package/dsh-framewake)，安装并启用。完全退出并重新打开 DSH，再到 **设置 → 启动设置** 导入视频。窗口尺寸设置仅适用于 Windows 桌面端。
+
+如果使用命令行，请按运行环境选择下面的一条命令。
+
+**桌面端**
+
+先启动一次桌面应用以初始化配置。请使用桌面版自带的 `dsh` 命令，可在应用菜单的「管理 dsh 命令…」中安装或修复。执行命令前完全退出应用，完成后重新打开。
+
+```sh
+dsh plugin --profile desktop add dsh-framewake
+```
+
+**Web 端**
+
+```sh
+dsh plugin --profile web add dsh-framewake
+```
+
+### 更新与迁移
+
+在原来的安装环境中运行对应的 `@latest` 命令，即可更新到 npm 最新版。如果之前通过本地 `.tgz` 安装，这条命令也会将安装来源切换到 npm，无需先卸载。确认 DSH 显示新版本且插件可用前，请保留旧安装包。
+
+**桌面端**（先完全退出应用）
+
+```sh
+dsh plugin --profile desktop add dsh-framewake@latest
+```
+
+**Web 端**
+
+```sh
+dsh plugin --profile web add dsh-framewake@latest
+```
+
+### 离线安装
+
+从 [最新 GitHub Release](https://github.com/qinvnb/dsh-framewake/releases/latest) 的 **Assets** 下载 `dsh-framewake-<version>.tgz`，将文件放到目标机器的固定位置。在 **插件 → 添加插件** 中输入文件的绝对路径，安装后保留该文件。完全退出并重新打开 DSH。
+
+Web 端也可使用命令行，将示例路径替换为实际文件的绝对路径。
+
+```sh
+dsh plugin --profile web add "/absolute/path/to/dsh-framewake-<version>.tgz"
+```
+
+### 从源码安装
+
+在 Windows 上从源码打包时，在仓库根目录运行 `npm pack`。这会编译窗口辅助程序并生成 `.tgz`，再按上面的离线安装步骤操作。
 
 ## 使用
 
@@ -66,7 +114,6 @@
 
 ## 兼容与验证
 
-- Node.js 24 或更新版本。
 - Windows x64、官方 DSH Desktop `0.2.2-rc.3`：已检查插件加载、HTTP 导入、配置保存和视频分段读取。
 - 文件选择、拖放、素材库迁移、原生菜单接入和播放计时有行为测试；独立浏览器使用真实 DSH 菜单验证了多文件导入、自定义秒数保存及定时退出。真实 DSH 窗口点选及其他系统尚未全面验收。
 - DSH 的设置插槽及桌面媒体能力可能随版本变化，不承诺未测试版本的兼容性。

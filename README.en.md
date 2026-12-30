@@ -2,11 +2,13 @@
 
 <img src="icon.svg" alt="Startup Settings icon" width="80" />
 
-[中文](README.md) · [Download](https://github.com/qinvnb/dsh-framewake/releases/latest) · [Install and use](#install-and-use)
+[中文](./README.md) | English
+
+[![npm version](https://img.shields.io/npm/v/dsh-framewake)](https://www.npmjs.com/package/dsh-framewake)
 
 Configure startup videos, playback duration and Windows window dimensions for DeepSeek Harness. Includes a dedicated settings page and a custom frame-and-play icon.
 
-
+[Install](#installation) · [Updates and migration](#updates-and-migration) · [Offline installation](#offline-installation) · [Usage](#usage)
 
 ## Features
 
@@ -21,13 +23,61 @@ Configure startup videos, playback duration and Windows window dimensions for De
 - Release the interface on loading or playback failure.
 - No runtime dependencies, media downloads or access to account/model settings.
 
-## Install and use
+## Installation
 
-1. Download `dsh-framewake-<version>.tgz` from **Assets** on the [latest GitHub release](https://github.com/qinvnb/dsh-framewake/releases/latest).
-2. In DSH, open **Plugins → Add plugin** and enter the absolute path to the downloaded file.
-3. Quit DSH completely, then reopen it.
+Requires **Node.js 24 or later**.
 
-To install from source, run `npm pack` from the repository root and use the generated `.tgz` in step 2.
+### Install from npm (recommended)
+
+In DSH, open **Plugins → Add plugin**, enter [`dsh-framewake`](https://www.npmjs.com/package/dsh-framewake), then install and enable the plugin. Quit DSH completely and reopen it, then import videos in **Settings → 启动设置**. Window sizing is available only in the Windows desktop app.
+
+If you prefer the command line, choose the command for your environment.
+
+**Desktop**
+
+Launch the app once to initialize its profile. Use the `dsh` command bundled with Desktop. You can install or repair it from **Manage dsh Command…** in the app menu. Quit the app completely before running the command, then reopen it.
+
+```sh
+dsh plugin --profile desktop add dsh-framewake
+```
+
+**Web**
+
+```sh
+dsh plugin --profile web add dsh-framewake
+```
+
+### Updates and migration
+
+Run the `@latest` command for the profile where you installed the plugin. This updates it to the latest npm release. If you installed a local `.tgz`, the same command switches the plugin to npm without an uninstall. Keep the old file until you verify the new version in DSH’s plugin list.
+
+**Desktop** (quit the app first)
+
+```sh
+dsh plugin --profile desktop add dsh-framewake@latest
+```
+
+**Web**
+
+```sh
+dsh plugin --profile web add dsh-framewake@latest
+```
+
+### Offline installation
+
+Download `dsh-framewake-<version>.tgz` from **Assets** on the [latest GitHub release](https://github.com/qinvnb/dsh-framewake/releases/latest). Save it in a permanent location on the target machine. Enter its absolute path in **Plugins → Add plugin** and keep the file in place after installation. Quit DSH completely and reopen it.
+
+For Web, you can also use the CLI. Replace the example path with the absolute path to the downloaded file.
+
+```sh
+dsh plugin --profile web add "/absolute/path/to/dsh-framewake-<version>.tgz"
+```
+
+### Install from source
+
+To build from source on Windows, run `npm pack` in the repository root. This compiles the window helper and creates a `.tgz` file. Install it using the offline steps above.
+
+## Usage
 
 Open **Settings → 启动设置**, import videos, select one from the library, set the duration, then preview it. Changes save automatically. Later imports preserve the current selection.
 Supports MP4 / WebM up to 256 MB and 5 minutes; H.264 MP4 is recommended.
@@ -50,7 +100,7 @@ Original files are not changed or uploaded. Clearing the selection, removing a l
 
 ## Verification
 
-Requires Node.js 24+. Loading, HTTP import, settings persistence and video range requests were checked with Windows x64 and official DSH Desktop `0.2.2-rc.3`.
+Loading, HTTP import, settings persistence and video range requests were checked with Windows x64 and official DSH Desktop `0.2.2-rc.3`.
 File selection, drop handling and playback cleanup have behavior tests. Real file selection, automatic saving, preview and Escape were checked in a standalone browser. Actual DSH native-window interactions and other platforms have not been fully verified.
 
 Run `npm run build` after editing `src/client.js` or the shared player in `boot.js`, then `npm test`. Packing also builds the generated client. DSH code and test videos are not included in the package.
